@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import styled from "styled-components";
 import GenerateImage from "../components/form/GenerateImage";
 import GeneratedImageCard from "../components/cards/GeneratedImageCard";
+import { useAuth } from "../utils/AuthContext";
 
 const Container = styled.div`
   padding: 20px 30px;
@@ -30,12 +31,15 @@ const Wrapper = styled.div`
 `;
 
 const CreatePost = () => {
+  const { user } = useAuth();
   const [generateImageLoading, setGenerateImageLoading] = useState(false);
   const [createPostLoading, setcreatePostLoading] = useState(false);
   const [post, setPost] = useState({
-    name: "",
+    name: user.name,
     prompt: "",
     photo: "",
+    postId: "",
+    isPublished: false,
   });
   return (
     <Container>

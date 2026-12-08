@@ -1,19 +1,36 @@
 import dotenv from "dotenv";
+import mongoose from "mongoose";
+import Post from "../models/Posts.js";
+import cloudinary from "../config/cloudinary.js";
 import { createError } from "../error.js";
 
 dotenv.config();
 
 export const generateImage = async (req, res, next) => {
   try {
-    console.log("1. Request received");
+    const prompt =
+      typeof req.body.prompt === "string" ? req.body.prompt.trim() : "";
+    const postId = req.body.postId;
 
-    const { prompt } = req.body;
-
-    if (!prompt) {
-      return next(createError(400, "Prompt is required"));
+    if (!prompt || prompt.length > 2000) {
+      return next(createError(400, "Prompt must be between 1 and 2000 characters"));
     }
 
-    console.log("2. Prompt:", prompt);
+    let existingPost = null;
+    if (postId) {
+      if (!mongoose.isValidObjectId(postId)) {
+        return next(createError(400, "Invalid image ID"));
+      }
+      const postQuery = { _id: postId };
+      if (req.user.role !== "admin") {
+        postQuery.ownerId = req.user.sub;
+      }
+      existingPost = await Post.findOne(postQuery);
+      if (!existingPost) {
+        return next(createError(404, "Image not found"));
+      }
+    }
+
     if (!process.env.CF_API_TOKEN || !process.env.CF_ACCOUNT_ID) {
       return next(
         createError(
@@ -22,8 +39,6 @@ export const generateImage = async (req, res, next) => {
         )
       );
     }
-
-    console.log("3. Requesting image from Cloudflare Workers AI...");
 
     const model = process.env.CF_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell";
     const imageResponse = await fetch(
@@ -52,22 +67,35 @@ export const generateImage = async (req, res, next) => {
       throw new Error("Cloudflare did not return an image");
     }
 
-    console.log("4. Image received from Cloudflare Workers AI");
+    const uploadOptions = existingPost?.photoPublicId
+      ? {
+          public_id: existingPost.photoPublicId,
+          overwrite: true,
+          invalidate: true,
+        }
+      : { folder: "visioncraft" };
+    const uploadedPhoto = await cloudinary.uploader.upload(
+      `data:image/jpeg;base64,${imageData}`,
+      uploadOptions
+    );
 
-    console.log("5. Sending image to frontend");
+    const post =
+      existingPost ||
+      new Post({
+        name: req.user.name,
+        ownerId: req.user.sub,
+        isPublished: false,
+      });
+    post.prompt = prompt;
+    post.photo = uploadedPhoto.secure_url;
+    post.photoPublicId = uploadedPhoto.public_id;
+    await post.save();
 
     res.status(200).json({
-      photo: imageData,
+      photo: post.photo,
+      postId: post.id,
     });
   } catch (error) {
-    console.error("===== ERROR =====");
-
-    if (error.code === "ECONNABORTED") {
-      console.error("Request timed out after 30 seconds.");
-    }
-
-    console.error(error.response?.data || error.message);
-
     next(
       createError(
         error.status || error.response?.status || 500,

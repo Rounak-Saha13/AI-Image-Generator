@@ -1,10 +1,20 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
-import { AutoAwesome, CreateRounded } from "@mui/icons-material";
+import {
+  AutoAwesome,
+  BookmarkBorderRounded,
+  CreateRounded,
+} from "@mui/icons-material";
 import TextInput from "../Input/TextInput";
 import Button from "../buttons/button";
-import { CreatePost, GenerateImageFromPrompt } from "../../api";
+import {
+  GenerateImageFromPrompt,
+  PublishPost,
+  SavePostAsDraft,
+} from "../../api";
+import { useAuth } from "../../utils/AuthContext";
+import ConfirmationDialog from "../ConfirmationDialog";
+import FeedbackToast from "../FeedbackToast";
 
 const Form = styled.div`
   flex: 1;
@@ -56,8 +66,14 @@ const GenerateImage = ({
   post,
   setPost,
 }) => {
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const [error, setError] = useState("");
+  const [confirmationAction, setConfirmationAction] = useState("");
+  const [toast, setToast] = useState({
+    open: false,
+    message: "",
+    severity: "success",
+  });
 
   const generateImage = async () => {
     setGenerateImageLoading(true);
@@ -66,79 +82,151 @@ const GenerateImage = ({
       .then((res) => {
         setPost({
           ...post,
-          photo: `data:image/jpeg;base64,${res?.data?.photo}`,
+          photo: res?.data?.photo,
+          postId: res?.data?.postId,
+          isPublished: false,
         });
         setGenerateImageLoading(false);
       })
       .catch((error) => {
-        setError(error?.response?.data?.message);
+        setError(error?.response?.data?.message || "Image generation failed. Please try again.");
         setGenerateImageLoading(false);
       });
   };
-  const createPost = async () => {
-    setcreatePostLoading(true);
+
+  const requestStatusChange = (action) => {
     setError("");
-    await CreatePost(post)
-      .then((res) => {
-        navigate("/");
-        setcreatePostLoading(false);
-      })
-      .catch((error) => {
-        setError(error?.response?.data?.message);
-        setcreatePostLoading(false);
-      });
+    if (!post.postId || !post.photo || !post.prompt.trim()) {
+      setError("Generate an image before saving or sharing it.");
+      return;
+    }
+    setConfirmationAction(action);
   };
 
+  const confirmStatusChange = async () => {
+    if (!confirmationAction || !post.postId) return;
+
+    setcreatePostLoading(true);
+    try {
+      const isPublished = confirmationAction === "publish";
+      const { data } =
+        isPublished
+          ? await PublishPost(post.postId)
+          : await SavePostAsDraft(post.postId);
+      if (!data?.data?._id || data.data.isPublished !== isPublished) {
+        throw new Error("The image status could not be confirmed by the server.");
+      }
+
+      setPost((currentPost) => ({ ...currentPost, isPublished }));
+      setConfirmationAction("");
+      setToast({
+        open: true,
+        severity: "success",
+        message: isPublished
+          ? "Image shared to Explore."
+          : "Image saved to your drafts.",
+      });
+    } catch (requestError) {
+      setToast({
+        open: true,
+        severity: "error",
+        message:
+          requestError.response?.data?.message ||
+          requestError.message ||
+          "The image status could not be updated. Please try again.",
+      });
+    } finally {
+      setcreatePostLoading(false);
+    }
+  };
+
+  const imageReady = Boolean(post.postId && post.photo && post.prompt.trim());
+  const isPublishing = confirmationAction === "publish";
+
   return (
-    <Form>
-      <Top>
-        <Title>Generate Image with prompt</Title>
-        <Desc>
-          Write your prompt according to the image you want to generate!
-        </Desc>
-      </Top>
-      <Body>
-        <TextInput
-          label="Author"
-          placeholder="Enter your name"
-          name="name"
-          value={post.name}
-          handelChange={(e) => setPost({ ...post, name: e.target.value })}
-        />
-        <TextInput
-          label="Image Prompt"
-          placeholder="Write a detailed prompt about the image"
-          name="prompt"
-          textArea
-          rows="8"
-          value={post.prompt}
-          handelChange={(e) => setPost({ ...post, prompt: e.target.value })}
-        />
-        {error && <div style={{ color: "red" }}>{error}</div>}* You can post the
-        AI Generated Image to showcase in the community!
-      </Body>
-      <Actions>
-        <Button
-          text="Generate Image"
-          leftIcon={<AutoAwesome />}
-          flex
-          isLoading={generateImageLoading}
-          isDisabled={post.prompt === ""}
-          onClick={(e) => generateImage()}
-        />
-        <Button
-          text="Post Image"
-          leftIcon={<CreateRounded />}
-          type="secondary"
-          flex
-          isDisabled={
-            post.name === "" || post.photo === "" || post.prompt === ""
-          }
-          isLoading={createPostLoading}
-          onClick={() => createPost()}
-        />
-      </Actions>
-    </Form>
+    <>
+      <Form>
+        <Top>
+          <Title>Generate Image with prompt</Title>
+          <Desc>
+            Write your prompt according to the image you want to generate!
+          </Desc>
+        </Top>
+        <Body>
+          <div>
+            Creating as <strong>{user.name}</strong>
+          </div>
+          <TextInput
+            label="Image Prompt"
+            placeholder="Write a detailed prompt about the image"
+            name="prompt"
+            textArea
+            rows="8"
+            value={post.prompt}
+            handelChange={(e) =>
+              setPost({
+                ...post,
+                prompt: e.target.value,
+                photo: "",
+                postId: "",
+                isPublished: false,
+              })
+            }
+          />
+          {error && <div style={{ color: "red" }}>{error}</div>}
+          Generated images are saved as drafts. Choose whether to keep the image
+          private or share it to Explore.
+        </Body>
+        <Actions>
+          <Button
+            text="Generate Image"
+            leftIcon={<AutoAwesome />}
+            flex
+            isLoading={generateImageLoading}
+            isDisabled={post.prompt.trim() === "" || createPostLoading}
+            onClick={() => generateImage()}
+          />
+          <Button
+            text="Save as draft"
+            leftIcon={<BookmarkBorderRounded />}
+            type="secondary"
+            flex
+            isDisabled={!imageReady || createPostLoading}
+            isLoading={createPostLoading && !isPublishing}
+            onClick={() => requestStatusChange("draft")}
+          />
+          <Button
+            text="Share to Explore"
+            leftIcon={<CreateRounded />}
+            type="secondary"
+            flex
+            isDisabled={!imageReady || createPostLoading || post.isPublished}
+            isLoading={createPostLoading && isPublishing}
+            onClick={() => requestStatusChange("publish")}
+          />
+        </Actions>
+      </Form>
+      <ConfirmationDialog
+        open={Boolean(confirmationAction)}
+        title={isPublishing ? "Share this image?" : "Save this image as a draft?"}
+        message={
+          isPublishing
+            ? "This image will be visible to everyone in Explore. You can move it back to drafts later."
+            : "This image will stay private in Content Management until you choose to share it."
+        }
+        confirmLabel={isPublishing ? "Share to Explore" : "Save as draft"}
+        busyLabel={isPublishing ? "Sharing…" : "Saving…"}
+        busy={createPostLoading}
+        onCancel={() => setConfirmationAction("")}
+        onConfirm={confirmStatusChange}
+      />
+      <FeedbackToast
+        open={toast.open}
+        message={toast.message}
+        severity={toast.severity}
+        onClose={() => setToast((currentToast) => ({ ...currentToast, open: false }))}
+      />
+    </>
   );
 };
 

@@ -2,6 +2,8 @@ import express from "express";
 import * as dotenv from "dotenv";
 import cors from "cors";
 import mongoose from "mongoose";
+import auth from "./routes/Auth.js";
+import admin from "./routes/Admin.js";
 import generateImageRoute from "./routes/GenerateImage.js";
 import posts from "./routes/Posts.js";
 
@@ -12,6 +14,8 @@ app.use(cors());
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true })); // for form data
 
+app.use("/api/auth/", auth);
+app.use("/api/admin/", admin);
 app.use("/api/generateImage/", generateImageRoute);
 app.use("/api/post/", posts);
 

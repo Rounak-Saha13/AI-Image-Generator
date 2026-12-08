@@ -126,12 +126,9 @@ const Home = () => {
         ) : (
           <CardWrapper>
             {filteredPost.length > 0 ? (
-              filteredPost
-                .slice()
-                .reverse()
-                .map((item, index) => (
-                  <ImageCard key={index} item={item} />
-                ))
+              filteredPost.map((item, index) => (
+                <ImageCard key={item._id || index} item={item} />
+              ))
             ) : (
               <>No Posts Found !!</>
             )}

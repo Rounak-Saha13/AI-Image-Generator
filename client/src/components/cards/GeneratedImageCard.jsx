@@ -1,6 +1,7 @@
 import { CircularProgress } from "@mui/material";
 import React from "react";
 import styled from "styled-components";
+import { normalizeImageSource } from "../../utils/imageSource";
 
 const Container = styled.div`
   flex: 1;
@@ -33,7 +34,7 @@ const GeneratedImageCard = ({ src, loading }) => {
           Generating Your Image . . .
         </>
       ) : src ? (
-        <Image src={src} />
+        <Image src={normalizeImageSource(src)} />
       ) : (
         <>Write a prompt to generate image</>
       )}
